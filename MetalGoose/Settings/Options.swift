@@ -91,6 +91,27 @@ enum ScaleFactor: String, SettingOption {
     }
 }
 
+/// Which engine MGFG-1 may use. Auto leaves it to `GenerationSelector`, which prefers the Neural Engine at whatever size
+/// keeps up. GPU (MetalFX) keeps the frames at their own size, which matters on a Mac whose Neural Engine keeps up only at a
+/// reduced one: on an M1 Pro a 1920x1080 call takes about 95 ms, so Auto interpolates there at 1280x720, while MetalFX with
+/// the media engine's motion takes about 11 ms at 1920x1080 (measured). MetalFX makes only the midpoint, so 2x.
+enum FrameGenEngine: String, SettingOption {
+    case auto = "Auto"
+    case neuralEngine = "Neural Engine"
+    case gpu = "GPU (MetalFX)"
+
+    var title: LocalizedStringResource {
+        switch self {
+        case .auto:         return "Auto"
+        case .neuralEngine: return "Neural Engine"
+        case .gpu:          return "GPU (MetalFX)"
+        }
+    }
+
+    var allowsNeuralEngine: Bool { self != .gpu }
+    var allowsMetalFX: Bool { self != .neuralEngine }
+}
+
 enum FrameGenMode: String, SettingOption {
     case off = "Off"
     /// MGFG-1 makes the images between captures by interpolation: the Neural Engine, and MetalFX on the GPU where the

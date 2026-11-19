@@ -500,7 +500,7 @@ final class CapturePipeline: @unchecked Sendable {
     /// plans with it. The Neural Engine is asked for the size the choice wants beside the one that is serving, which goes
     /// on until the new one has started.
     private func chooseGeneration(config: EngineConfig, width: Int, height: Int, now: CFTimeInterval) -> GenerationChoice {
-        let usable = !neuralSizes.isEmpty && !shared.neural.hasFailed
+        let usable = config.engine.allowsNeuralEngine && !neuralSizes.isEmpty && !shared.neural.hasFailed
         let inputs = GenerationSelector.Inputs(
             requested: config.multiplier,
             captureInterval: shared.captureInterval.withLock { $0.value },
@@ -511,7 +511,8 @@ final class CapturePipeline: @unchecked Sendable {
             neuralBuilt: usable ? neuralSizes.map { NeuralModelCache.isBuilt($0) } : [],
             neuralActive: usable ? shared.neural.activeSize.flatMap { neuralSizes.firstIndex(of: $0) } : nil,
             neuralMidpointTime: shared.neural.midpointTime, neuralQuartersTime: shared.neural.quartersTime,
-            neuralLatency: shared.neuralLatency.value, metalFXLatency: shared.metalFXLatency.value)
+            neuralLatency: shared.neuralLatency.value, metalFXLatency: shared.metalFXLatency.value,
+            allowsNeuralEngine: config.engine.allowsNeuralEngine, allowsMetalFX: config.engine.allowsMetalFX)
 
         var choice = selector.choose(inputs, now: now)
         if let rung = choice.neuralRung, rung < neuralSizes.count { shared.neural.prepare(neuralSizes[rung]) }

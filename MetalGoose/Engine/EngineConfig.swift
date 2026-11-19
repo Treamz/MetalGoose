@@ -11,6 +11,8 @@ struct EngineConfig: Equatable, Sendable {
     /// is delivered is never more than this (`GenerationSelector`): the Neural Engine makes 4 while it can keep up, and
     /// MetalFX, which makes the midpoint alone, never does.
     var multiplier = 1
+    /// The engines MGFG-1 may use (`FrameGenEngine`).
+    var engine: FrameGenEngine = .auto
     var vsync = true
     /// Each image presented at the moment it is due, for a panel that can vary its refresh (VRR), rather than on a fixed
     /// refresh (`RenderDriver`).

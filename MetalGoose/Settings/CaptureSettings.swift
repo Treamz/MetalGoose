@@ -16,6 +16,7 @@ final class CaptureSettings: ObservableObject {
     /// read as the nearest value the mode can deliver, so switching between modes does not
     /// destroy a setting the user chose.
     @Published var frameGenMultiplier: Int = 2                  { didSet { save(frameGenMultiplier, .frameGenMultiplier) } }
+    @Published var frameGenEngine: FrameGenEngine = .auto      { didSet { save(frameGenEngine.rawValue, .frameGenEngine) } }
     @Published var aaMode: AAMode = .off                        { didSet { save(aaMode.rawValue, .aaMode) } }
     /// Whether the pointer is taken to where the picture shows the window, while the overlay is not over it point for point
     /// (`PointerMapping`). It is not the setting that was stored as `captureCursor`: that one belonged to a pointer of another
@@ -38,8 +39,16 @@ final class CaptureSettings: ObservableObject {
     /// The multiplier the pipeline is asked to run at: the highest one the selected mode offers that
     /// the stored value reaches, and the lowest if it reaches none. `off` generates nothing, so 1.
     var effectiveMultiplier: Int {
-        let offered = frameGenMode.multipliers
+        let offered = offeredMultipliers
         return offered.last { $0 <= frameGenMultiplier } ?? offered[0]
+    }
+
+    /// The multipliers the mode offers with the engine chosen: MetalFX makes only the midpoint, so GPU offers 2x alone.
+    var offeredMultipliers: [Int] {
+        let offered = frameGenMode.multipliers
+        guard !frameGenEngine.allowsNeuralEngine else { return offered }
+        let midpoint = offered.filter { $0 <= 2 }
+        return midpoint.isEmpty ? offered : midpoint
     }
 
     var engineConfig: EngineConfig {
@@ -47,6 +56,7 @@ final class CaptureSettings: ObservableObject {
                      antiAliasing: aaMode,
                      frameGeneration: frameGenMode,
                      multiplier: effectiveMultiplier,
+                     engine: frameGenEngine,
                      vsync: vsync,
                      variableRefresh: vrr,
                      profile: sharpening.profile,
@@ -57,7 +67,7 @@ final class CaptureSettings: ObservableObject {
 
     private enum Key: String {
         case scalingMethod = "scalingType"   // the key predates the rename and is kept for stored values
-        case scaleFactor, renderScale, frameGenMode, frameGenMultiplier
+        case scaleFactor, renderScale, frameGenMode, frameGenMultiplier, frameGenEngine
         case sharpening = "qualityMode"      // ditto
         case aaMode, alignPointer, showMGHUD, vsync, vrr, tripleBuffering
 
@@ -76,6 +86,7 @@ final class CaptureSettings: ObservableObject {
         sharpening          = restore(.sharpening, sharpening)
         frameGenMode        = restoreFrameGeneration()
         frameGenMultiplier  = restore(.frameGenMultiplier, frameGenMultiplier)
+        frameGenEngine      = restore(.frameGenEngine, frameGenEngine)
         aaMode              = restore(.aaMode, aaMode)
         alignPointer        = restore(.alignPointer, alignPointer)
         showMGHUD           = restore(.showMGHUD, showMGHUD)

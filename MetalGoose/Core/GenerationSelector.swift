@@ -116,6 +116,9 @@ struct GenerationSelector {
         /// measured, or when it is too old to be.
         var neuralLatency: CFTimeInterval
         var metalFXLatency: CFTimeInterval
+        /// The engines the user allows (`FrameGenEngine`); with both, the choice is the selector's own.
+        var allowsNeuralEngine = true
+        var allowsMetalFX = true
     }
 
     // MARK: Numbers
@@ -244,7 +247,11 @@ struct GenerationSelector {
                                   neuralMeasured(steps: InterpolationSteps.quarters, i))
         }
 
-        let candidates = Self.candidates(making: requested)
+        let candidates = Self.candidates(making: requested).filter {
+            $0.engine == .neuralEngine ? i.allowsNeuralEngine : i.allowsMetalFX
+        }
+        // Nothing the user allows makes these steps (the quarters with MetalFX alone): every capture is shown as it is.
+        guard !candidates.isEmpty else { return .nothing }
 
         // The rung the Neural Engine is wanted at: the finest whose calls keep up; where none does, the coarsest, since the
         // steps asked for are made all the same, and it misses the fewest pairs. Where the Neural Engine was left for MetalFX

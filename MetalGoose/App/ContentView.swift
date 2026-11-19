@@ -139,8 +139,11 @@ struct ContentView: View {
                 // A mode with one multiplier has nothing to choose, and a row that reports a figure
                 // nothing can change reads as a control that stopped responding.
                 if settings.frameGenMode != .off {
-                    SliderRow(label: "Multiplier", value: $settings.frameGenMultiplier,
-                              values: settings.frameGenMode.multipliers)
+                    PickerRow(label: "Engine", selection: $settings.frameGenEngine)
+                    if settings.offeredMultipliers.count > 1 {
+                        SliderRow(label: "Multiplier", value: $settings.frameGenMultiplier,
+                                  values: settings.offeredMultipliers)
+                    }
                 }
             }
 
