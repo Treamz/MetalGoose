@@ -144,6 +144,7 @@ struct ContentView: View {
                         SliderRow(label: "Multiplier", value: $settings.frameGenMultiplier,
                                   values: settings.offeredMultipliers)
                     }
+                    ToggleRow(label: "Split Compare (⌘⇧D)", isOn: $settings.compareSplit)
                 }
             }
 

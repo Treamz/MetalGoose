@@ -1,4 +1,5 @@
 import CoreGraphics
+import CoreText
 import Foundation
 @preconcurrency import Metal
 import os
@@ -76,6 +77,35 @@ final class OverlayGraphics: @unchecked Sendable {
             snapshot.pointer = (pointer, fraction)
         }
         return snapshot
+    }
+
+    /// A caption for the split compare (`EngineConfig.compareSplit`): `text` in white on a dark rounded plate `pixelHeight`
+    /// pixels of the drawable tall. Made on the render thread, once for each size and text.
+    static func caption(_ text: String, pixelHeight: Int, device: any MTLDevice) -> Sprite? {
+        let height = CGFloat(pixelHeight)
+        let font = CTFontCreateUIFontForLanguage(.emphasizedSystem, height * 0.5, nil)
+            ?? CTFontCreateWithName("Helvetica-Bold" as CFString, height * 0.5, nil)
+        let attributes: [NSAttributedString.Key: Any] = [
+            NSAttributedString.Key(kCTFontAttributeName as String): font,
+            NSAttributedString.Key(kCTForegroundColorAttributeName as String): CGColor(gray: 1, alpha: 1),
+        ]
+        let line = CTLineCreateWithAttributedString(NSAttributedString(string: text, attributes: attributes))
+        var ascent: CGFloat = 0, descent: CGFloat = 0, leading: CGFloat = 0
+        let textWidth = CGFloat(CTLineGetTypographicBounds(line, &ascent, &descent, &leading))
+        let padding = height * 0.4
+        let width = Int((textWidth + padding * 2).rounded(.up))
+        guard width > 0, pixelHeight > 0, let space = CGColorSpace(name: CGColorSpace.sRGB),
+              let context = CGContext(data: nil, width: width, height: pixelHeight, bitsPerComponent: 8, bytesPerRow: 0,
+                                      space: space, bitmapInfo: CGImageAlphaInfo.premultipliedFirst.rawValue
+                                          | CGBitmapInfo.byteOrder32Little.rawValue) else { return nil }
+        let plate = CGRect(x: 0, y: 0, width: CGFloat(width), height: height)
+        context.addPath(CGPath(roundedRect: plate, cornerWidth: height * 0.25, cornerHeight: height * 0.25, transform: nil))
+        context.setFillColor(CGColor(gray: 0, alpha: 0.6))
+        context.fillPath()
+        context.textPosition = CGPoint(x: padding, y: (height - ascent - descent) / 2 + descent)
+        CTLineDraw(line, context)
+        guard let image = context.makeImage(), let texture = texture(from: image, device: device) else { return nil }
+        return Sprite(texture: texture, anchor: .zero)
     }
 
     /// `image` in a texture of its own, premultiplied BGRA as the drawable is. Nothing writes it again: a new image is a new

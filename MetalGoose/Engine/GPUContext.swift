@@ -25,6 +25,8 @@ final class GPUContext: @unchecked Sendable {
         let convertTo420Resampled: any MTLComputePipelineState
         let demagnifyNearest: any MTLComputePipelineState
         let demagnifyBilinear: any MTLComputePipelineState
+        /// The captures alone on the left half and the generated images on the right (`EngineConfig.compareSplit`).
+        let splitCompare: any MTLComputePipelineState
         let present: any MTLRenderPipelineState
         /// The same, sampling the nearest texel, for content magnified as blocks (`ContentResolution`).
         let presentNearest: any MTLRenderPipelineState
@@ -149,6 +151,7 @@ final class GPUContext: @unchecked Sendable {
                 convertTo420Resampled: try compute("bgraTo420Resampled"),
                 demagnifyNearest: try compute("demagnifyNearest"),
                 demagnifyBilinear: try compute("demagnifyBilinear"),
+                splitCompare: try compute("splitCompare"),
                 present: try compiler.makeRenderPipelineState(descriptor: presentDescriptor),
                 presentNearest: try compiler.makeRenderPipelineState(descriptor: presentNearestDescriptor),
                 sprite: try compiler.makeRenderPipelineState(descriptor: spriteDescriptor))

@@ -77,6 +77,10 @@ final class GooseEngine: @unchecked Sendable {
         if let presentation, config.variableRefresh != previous.variableRefresh {
             presentation.driver.setVariableRefresh(config.variableRefresh)
         }
+        // The picture may be standing still, and the split has to appear or go all the same.
+        if let presentation, config.compareSplit != previous.compareSplit {
+            presentation.pipeline.requestRedraw()
+        }
 
         // The cumulative counters describe one mode's behaviour. Carrying them across a mode switch
         // mixes two schedules into one set of totals, and the generated/passthrough split stops

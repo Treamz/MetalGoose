@@ -35,6 +35,11 @@ final class RenderPipeline: @unchecked Sendable {
     private var spatialScaler: (any MTL4FXSpatialScaler)?
     private var upscaled: (any MTLTexture)?
 
+    /// The split compare (`EngineConfig.compareSplit`): the picture with the captures alone on its left half, and the
+    /// captions over each half, made for the drawable's height and the multiplier.
+    private var split: (any MTLTexture)?
+    private var captions: (key: String, left: OverlayGraphics.Sprite, right: OverlayGraphics.Sprite)?
+
     /// What the screen is showing now. A callback whose image is the one already there does not
     /// draw at all: the layer keeps its contents, so presenting the same pixels again would cost a
     /// full pass over the drawable and a recomposite by the window server for nothing.
@@ -72,6 +77,8 @@ final class RenderPipeline: @unchecked Sendable {
     func reset() {
         spatialScaler = nil
         upscaled = nil
+        split = nil
+        captions = nil
         stability.reset()
         delay.reset()
         cadence.reset()
@@ -102,6 +109,9 @@ final class RenderPipeline: @unchecked Sendable {
         let image: PresentedImage
         /// A capture, as it is, or an image an engine made, which is shown blended with the captures it sits between.
         let picture: Picture
+        /// The newest capture the schedule has reached: what the screen would show with nothing generated, the left half
+        /// of the split compare.
+        let held: any MTLTexture
         /// Age is reported from this: the newest real information on screen. A generated image could only be
         /// made once the capture it ends at had arrived, so that is its age.
         let sourceTimestamp: CFTimeInterval
@@ -199,7 +209,7 @@ final class RenderPipeline: @unchecked Sendable {
         }
 
         // Only now, with the image known to be shown: a pass for one that is not would be spent for nothing.
-        let shown: any MTLTexture
+        var shown: any MTLTexture
         switch content.picture {
         case .capture(let texture):
             shown = texture
@@ -211,7 +221,16 @@ final class RenderPipeline: @unchecked Sendable {
             }
             shown = blended
         }
-        guard encodePresent(shown, graphics: graphics, to: drawable.texture, upscaling: config.upscaling,
+        var labels: [(sprite: OverlayGraphics.Sprite, at: CGPoint)] = []
+        if config.compareSplit, config.generatesFrames {
+            guard let composed = composeSplit(held: content.held, shown: shown, command: command) else {
+                command.commit()
+                return
+            }
+            shown = composed
+            labels = splitCaptions(for: drawable.texture, multiplier: config.multiplier)
+        }
+        guard encodePresent(shown, graphics: graphics, labels: labels, to: drawable.texture, upscaling: config.upscaling,
                             magnification: content.captures.first?.magnification, command: command) else {
             command.commit()
             return
@@ -339,7 +358,7 @@ final class RenderPipeline: @unchecked Sendable {
         // arrivals, under which the engines publish them.
         func captured(_ index: Int) -> Content {
             let frame = frames[index]
-            return Content(image: .captured(frame.presentationTime), picture: .capture(frame.texture),
+            return Content(image: .captured(frame.presentationTime), picture: .capture(frame.texture), held: frame.texture,
                            sourceTimestamp: frame.timestamp, compositorTimestamp: frame.presentationTime,
                            validity: frame.validity, referenceValidity: nil, isGenerated: false, captures: [frame])
         }
@@ -367,7 +386,7 @@ final class RenderPipeline: @unchecked Sendable {
                                   motion: StabilityBlend.motion(for: made.engine))
                 return Content(image: .interpolated(previous: frames[previous].presentationTime,
                                                     next: frames[next].presentationTime, phase: phase),
-                               picture: .generated(blend), sourceTimestamp: later, compositorTimestamp: frames[next].presentationTime,
+                               picture: .generated(blend), held: frames[previous].texture, sourceTimestamp: later, compositorTimestamp: frames[next].presentationTime,
                                validity: frames[next].validity, referenceValidity: frames[previous].validity, isGenerated: true,
                                captures: [frames[previous], frames[next]])
             }
@@ -387,7 +406,8 @@ final class RenderPipeline: @unchecked Sendable {
     /// Content an app drew at half the window's pixels and showed as blocks (`magnification`) is shown so again where the
     /// drawable is twice its size and nothing scales it up, as the app's own window showed it; the bilinear present made it
     /// softer.
-    private func encodePresent(_ content: any MTLTexture, graphics: OverlayGraphics.Snapshot, to target: any MTLTexture,
+    private func encodePresent(_ content: any MTLTexture, graphics: OverlayGraphics.Snapshot,
+                                labels: [(sprite: OverlayGraphics.Sprite, at: CGPoint)], to target: any MTLTexture,
                                 upscaling: Bool, magnification: ContentResolution.Magnification?, command: GPUCommand) -> Bool {
         var source = content
         let growsInBothDimensions = target.width >= content.width && target.height >= content.height
@@ -410,7 +430,8 @@ final class RenderPipeline: @unchecked Sendable {
         }
 
         // The drawable is made resident by its layer's own residency set (`RenderDriver`), not by the command buffer.
-        if source.width == target.width, source.height == target.height, graphics.hud == nil, graphics.pointer == nil {
+        if source.width == target.width, source.height == target.height, graphics.hud == nil, graphics.pointer == nil,
+           labels.isEmpty {
             guard let pass = command.makeComputePass() else { return false }
             pass.copy(from: source, toDrawable: target)
             pass.endEncoding()
@@ -421,15 +442,16 @@ final class RenderPipeline: @unchecked Sendable {
             pass.setRenderPipelineState(asBlocks ? gpu.pipelines.presentNearest : gpu.pipelines.present)
             pass.setFragmentTexture(source, index: 0)
             pass.drawFullTarget()
-            drawGraphics(graphics, in: pass, target: target)
+            drawGraphics(graphics, labels: labels, in: pass, target: target)
             pass.endEncoding()
         }
         return true
     }
 
     /// Draws the HUD and the pointer over the picture `pass` has drawn, a pixel of theirs to a pixel of the drawable's.
-    private func drawGraphics(_ graphics: OverlayGraphics.Snapshot, in pass: RenderPass, target: any MTLTexture) {
-        var sprites: [(sprite: OverlayGraphics.Sprite, at: CGPoint)] = []
+    private func drawGraphics(_ graphics: OverlayGraphics.Snapshot, labels: [(sprite: OverlayGraphics.Sprite, at: CGPoint)],
+                              in pass: RenderPass, target: any MTLTexture) {
+        var sprites = labels
         if let hud = graphics.hud { sprites.append((hud.sprite, hud.origin)) }
         if let pointer = graphics.pointer {
             sprites.append((pointer.sprite, CGPoint(x: pointer.fraction.x * CGFloat(target.width),
@@ -448,6 +470,40 @@ final class RenderPipeline: @unchecked Sendable {
             pass.setVertexBytes(&rect, length: MemoryLayout<SIMD4<Float>>.stride, index: 0)
             pass.drawFullTarget()
         }
+    }
+
+    // MARK: - Split compare
+
+    /// `shown` with its left half taken from `held`, the capture the screen would hold with nothing generated, and a line
+    /// between the halves: encoded before the upscale, so that both halves are scaled alike.
+    private func composeSplit(held: any MTLTexture, shown: any MTLTexture, command: GPUCommand) -> (any MTLTexture)? {
+        guard let output = gpu.ensureTexture(&split, width: shown.width, height: shown.height),
+              let pass = command.makeComputePass() else { return nil }
+        pass.setComputePipelineState(gpu.pipelines.splitCompare)
+        pass.setTexture(held, index: 0)
+        pass.setTexture(shown, index: 1)
+        pass.setTexture(output, index: 2)
+        gpu.dispatch(gpu.pipelines.splitCompare, on: pass, width: output.width, height: output.height)
+        pass.endEncoding()
+        return output
+    }
+
+    /// The captions of the two halves, at the bottom of each, sized to the drawable.
+    private func splitCaptions(for target: any MTLTexture, multiplier: Int) -> [(sprite: OverlayGraphics.Sprite, at: CGPoint)] {
+        let height = max(20, target.height / 28)
+        let key = "\(height) \(multiplier)"
+        if captions?.key != key {
+            captions = nil
+            if let left = OverlayGraphics.caption("Original", pixelHeight: height, device: gpu.device),
+               let right = OverlayGraphics.caption("Frame Gen \(multiplier)x", pixelHeight: height, device: gpu.device) {
+                captions = (key, left, right)
+            }
+        }
+        guard let captions else { return [] }
+        let margin = CGFloat(height / 2)
+        let top = CGFloat(target.height - height) - margin
+        return [(captions.left, CGPoint(x: margin, y: top)),
+                (captions.right, CGPoint(x: CGFloat(target.width / 2) + margin, y: top))]
     }
 
     // MARK: - Statistics

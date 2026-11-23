@@ -17,6 +17,9 @@ final class CaptureSettings: ObservableObject {
     /// destroy a setting the user chose.
     @Published var frameGenMultiplier: Int = 2                  { didSet { save(frameGenMultiplier, .frameGenMultiplier) } }
     @Published var frameGenEngine: FrameGenEngine = .auto      { didSet { save(frameGenEngine.rawValue, .frameGenEngine) } }
+    /// The screen split down the middle while frames are generated: the captures alone on the left, as the app's own
+    /// window shows them, and the generated images too on the right. Toggled with ⌘⇧D as well.
+    @Published var compareSplit: Bool = false                   { didSet { save(compareSplit, .compareSplit) } }
     @Published var aaMode: AAMode = .off                        { didSet { save(aaMode.rawValue, .aaMode) } }
     /// Whether the pointer is taken to where the picture shows the window, while the overlay is not over it point for point
     /// (`PointerMapping`). It is not the setting that was stored as `captureCursor`: that one belonged to a pointer of another
@@ -57,6 +60,7 @@ final class CaptureSettings: ObservableObject {
                      frameGeneration: frameGenMode,
                      multiplier: effectiveMultiplier,
                      engine: frameGenEngine,
+                     compareSplit: compareSplit,
                      vsync: vsync,
                      variableRefresh: vrr,
                      profile: sharpening.profile,
@@ -67,7 +71,7 @@ final class CaptureSettings: ObservableObject {
 
     private enum Key: String {
         case scalingMethod = "scalingType"   // the key predates the rename and is kept for stored values
-        case scaleFactor, renderScale, frameGenMode, frameGenMultiplier, frameGenEngine
+        case scaleFactor, renderScale, frameGenMode, frameGenMultiplier, frameGenEngine, compareSplit
         case sharpening = "qualityMode"      // ditto
         case aaMode, alignPointer, showMGHUD, vsync, vrr, tripleBuffering
 
@@ -87,6 +91,7 @@ final class CaptureSettings: ObservableObject {
         frameGenMode        = restoreFrameGeneration()
         frameGenMultiplier  = restore(.frameGenMultiplier, frameGenMultiplier)
         frameGenEngine      = restore(.frameGenEngine, frameGenEngine)
+        compareSplit        = restore(.compareSplit, compareSplit)
         aaMode              = restore(.aaMode, aaMode)
         alignPointer        = restore(.alignPointer, alignPointer)
         showMGHUD           = restore(.showMGHUD, showMGHUD)

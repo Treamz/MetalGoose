@@ -84,6 +84,9 @@ final class ScalingController: ObservableObject {
         if !GlobalHotkeyManager.shared.register(keyCode: UInt32(kVK_ANSI_C), modifiers: UInt32(cmdKey | shiftKey), handler: { [weak self] in
             Task { @MainActor in self?.hotkeyToggleCursor() }
         }) { unavailable.append("⌘⇧C") }
+        if !GlobalHotkeyManager.shared.register(keyCode: UInt32(kVK_ANSI_D), modifiers: UInt32(cmdKey | shiftKey), handler: { [weak self] in
+            Task { @MainActor in self?.settings.compareSplit.toggle() }
+        }) { unavailable.append("⌘⇧D") }
         if !unavailable.isEmpty { alertMessage = MGError.shortcutUnavailable(unavailable).message }
 
         // The pointer is hidden system-wide while a constraint is on, and a hidden cursor outlives the

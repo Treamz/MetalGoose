@@ -13,6 +13,9 @@ struct EngineConfig: Equatable, Sendable {
     var multiplier = 1
     /// The engines MGFG-1 may use (`FrameGenEngine`).
     var engine: FrameGenEngine = .auto
+    /// The captures alone on the left half of the screen and the generated images too on the right, while frames are
+    /// generated (`RenderPipeline`).
+    var compareSplit = false
     var vsync = true
     /// Each image presented at the moment it is due, for a panel that can vary its refresh (VRR), rather than on a fixed
     /// refresh (`RenderDriver`).
