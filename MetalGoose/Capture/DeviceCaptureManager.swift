@@ -4,6 +4,7 @@ import CoreMedia
 import CoreVideo
 import IOSurface
 import os
+import QuartzCore
 
 /// Frames from a video capture device — an HDMI capture card with a console behind it — rather than from a window. The
 /// frames go into the engine as a window's do (`CapturedFrame`), without a window, a viewer app or the compositor in
@@ -48,6 +49,9 @@ final class DeviceCaptureManager: NSObject, AVCaptureVideoDataOutputSampleBuffer
     private var lastLuma: [UInt8]?
     private var lastPixelBuffer: CVPixelBuffer?
     private var sceneCuts = SceneCutDetector()
+    /// What came in over the last second, written to the log (`com.MetalGoose` / `card`) to tell where frames and time go.
+    private var tally = (start: 0.0, delivered: 0, repeats: 0, dropped: 0, lateness: 0.0)
+    private static let log = Logger(subsystem: "com.MetalGoose", category: "card")
 
     var lastError: MGError? { state.withLockUnchecked { $0.lastError } }
 
@@ -151,6 +155,9 @@ final class DeviceCaptureManager: NSObject, AVCaptureVideoDataOutputSampleBuffer
             let dimensions = CMVideoFormatDescriptionGetDimensions(format.formatDescription)
             size = CGSize(width: Int(dimensions.width), height: Int(dimensions.height))
             rate = Int(range.maxFrameRate.rounded())
+            let subtype = CMFormatDescriptionGetMediaSubType(format.formatDescription)
+            let code = String(bytes: [24, 16, 8, 0].map { UInt8((subtype >> $0) & 0xFF) }, encoding: .ascii) ?? "?"
+            Self.log.notice("format \(code, privacy: .public) \(dimensions.width)x\(dimensions.height) up to \(range.maxFrameRate) fps, device \(device.localizedName, privacy: .public)")
         }
         session.commitConfiguration()
 
@@ -273,6 +280,7 @@ final class DeviceCaptureManager: NSObject, AVCaptureVideoDataOutputSampleBuffer
         guard let pixelBuffer = CMSampleBufferGetImageBuffer(sampleBuffer),
               let surface = CVPixelBufferGetIOSurface(pixelBuffer)?.takeUnretainedValue() else { return }
         let size = CGSize(width: IOSurfaceGetWidth(surface), height: IOSurfaceGetHeight(surface))
+        count(arrival: CACurrentMediaTime(), sampleBuffer: sampleBuffer)
         let (callback, clock, rate) = state.withLockUnchecked { state in
             state.pixelSize = size
             return (state.onFrame, state.clock, state.frameRate)
@@ -285,6 +293,7 @@ final class DeviceCaptureManager: NSObject, AVCaptureVideoDataOutputSampleBuffer
                let previousSurface = CVPixelBufferGetIOSurface(previous)?.takeUnretainedValue(),
                FrameSampler.isIdentical(surface, to: previousSurface) {
                 lastPixelBuffer = pixelBuffer
+                tally.repeats += 1
                 return
             }
             lastSignature = sample.signature
@@ -303,5 +312,25 @@ final class DeviceCaptureManager: NSObject, AVCaptureVideoDataOutputSampleBuffer
         callback?(CapturedFrame(pixelBuffer: pixelBuffer, surface: surface,
                                 captureTime: host.isValid ? CMTimeGetSeconds(host) : 0,
                                 isSceneCut: isSceneCut, nativePixelSize: size, magnification: nil))
+    }
+
+    func captureOutput(_ output: AVCaptureOutput, didDrop sampleBuffer: CMSampleBuffer, from connection: AVCaptureConnection) {
+        tally.dropped += 1
+    }
+
+    /// Capture queue only: counts a frame, and once a second writes what came in.
+    private func count(arrival: CFTimeInterval, sampleBuffer: CMSampleBuffer) {
+        if tally.start == 0 { tally.start = arrival }
+        tally.delivered += 1
+        let clock = state.withLockUnchecked { $0.clock }
+        let stamp = CMSampleBufferGetPresentationTimeStamp(sampleBuffer)
+        let host = clock.map { CMSyncConvertTime(stamp, from: $0, to: CMClockGetHostTimeClock()) } ?? stamp
+        if host.isValid { tally.lateness += arrival - CMTimeGetSeconds(host) }
+        let elapsed = arrival - tally.start
+        guard elapsed >= 1 else { return }
+        let late = tally.lateness / Double(tally.delivered) * 1000
+        let (rate, repeats, dropped) = (Double(tally.delivered) / elapsed, tally.repeats, tally.dropped)
+        Self.log.notice("card \(rate, format: .fixed(precision: 1)) fps in, \(repeats) repeats, \(dropped) dropped by AVFoundation, \(late, format: .fixed(precision: 1)) ms late")
+        tally = (arrival, 0, 0, 0, 0)
     }
 }
