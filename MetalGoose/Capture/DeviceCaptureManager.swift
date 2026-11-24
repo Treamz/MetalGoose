@@ -339,9 +339,10 @@ final class DeviceCaptureManager: NSObject, AVCaptureVideoDataOutputSampleBuffer
                                 isSceneCut: isSceneCut, nativePixelSize: size, magnification: nil))
     }
 
-    /// Below this share of sampled pixels changed by more than `noiseLevel`, a frame is a repeat. A game's own next frame,
-    /// even with the camera still, changes more: its animation, foliage, water and particles move.
-    private static let repeatShare = 0.002
+    /// Below this share of sampled pixels changed by more than `noiseLevel`, a frame is a repeat. Measured on an MS2130 card
+    /// with GTA 6 at 30 on a 60 Hz signal: every repeat under 0.05%, every one of the game's own frames at 0.2% or more,
+    /// most of those standing still between 0.2 and 1%.
+    private static let repeatShare = 0.0005
     /// A change of a channel by at most this many levels is the card's noise.
     private static let noiseLevel = 10
 
