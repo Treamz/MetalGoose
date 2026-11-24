@@ -77,6 +77,7 @@ final class GooseEngine: @unchecked Sendable {
         if let presentation, config.variableRefresh != previous.variableRefresh {
             presentation.driver.setVariableRefresh(config.variableRefresh)
         }
+        MetalFXInterpolator.setArtifactFix(config.artifactFix)
         // The picture may be standing still, and the split has to appear or go all the same.
         if let presentation, config.compareSplit != previous.compareSplit {
             presentation.pipeline.requestRedraw()

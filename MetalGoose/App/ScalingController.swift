@@ -90,6 +90,12 @@ final class ScalingController: ObservableObject {
         if !GlobalHotkeyManager.shared.register(keyCode: UInt32(kVK_ANSI_D), modifiers: UInt32(cmdKey | shiftKey), handler: { [weak self] in
             Task { @MainActor in self?.settings.compareSplit.toggle() }
         }) { unavailable.append("⌘⇧D") }
+        if !GlobalHotkeyManager.shared.register(keyCode: UInt32(kVK_ANSI_R), modifiers: UInt32(cmdKey | shiftKey), handler: { [weak self] in
+            Task { @MainActor in
+                guard let self else { return }
+                self.settings.artifactFix = self.settings.artifactFix.next
+            }
+        }) { unavailable.append("⌘⇧R") }
         if !unavailable.isEmpty { alertMessage = MGError.shortcutUnavailable(unavailable).message }
 
         // The pointer is hidden system-wide while a constraint is on, and a hidden cursor outlives the
@@ -491,7 +497,8 @@ final class ScalingController: ObservableObject {
                        renderScale: String(localized: settings.renderScale.title),
                        frameGeneration: off ? String(localized: "Off") : Self.describeMode(settings.frameGenMode, choice),
                        generatesFrames: !off,
-                       generationEngine: off ? "-" : Self.describeEngine(choice),
+                       generationEngine: off ? "-" : Self.describeEngine(choice)
+                           + (choice.engine == .metalFX ? " · Fix \(String(localized: settings.artifactFix.title))" : ""),
                        antiAliasing: String(localized: settings.aaMode.title),
                        vsync: settings.vsync ? String(localized: "On") : String(localized: "Off"),
                        vrr: settings.vrr ? String(localized: "On") : String(localized: "Off"))

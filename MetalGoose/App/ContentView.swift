@@ -156,6 +156,9 @@ struct ContentView: View {
                                   values: settings.offeredMultipliers)
                     }
                     ToggleRow(label: "Split Compare (⌘⇧D)", isOn: $settings.compareSplit)
+                    if settings.frameGenEngine != .neuralEngine {
+                        PickerRow(label: "MetalFX Artifact Fix (⌘⇧R)", selection: $settings.artifactFix)
+                    }
                 }
             }
 

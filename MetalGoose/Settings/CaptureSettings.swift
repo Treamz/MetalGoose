@@ -24,6 +24,8 @@ final class CaptureSettings: ObservableObject {
     @Published var frameGenEngine: FrameGenEngine = .auto      { didSet { save(frameGenEngine.rawValue, .frameGenEngine) } }
     /// The screen split down the middle while frames are generated: the captures alone on the left, as the app's own
     /// window shows them, and the generated images too on the right. Toggled with ⌘⇧D as well.
+    /// The MetalFX artifact fix, toggled with ⌘⇧R as well.
+    @Published var artifactFix: ArtifactFix = .normal           { didSet { save(artifactFix.rawValue, .artifactFix) } }
     @Published var compareSplit: Bool = false                   { didSet { save(compareSplit, .compareSplit) } }
     @Published var aaMode: AAMode = .off                        { didSet { save(aaMode.rawValue, .aaMode) } }
     /// Whether the pointer is taken to where the picture shows the window, while the overlay is not over it point for point
@@ -66,6 +68,7 @@ final class CaptureSettings: ObservableObject {
                      multiplier: effectiveMultiplier,
                      engine: frameGenEngine,
                      compareSplit: compareSplit,
+                     artifactFix: artifactFix,
                      vsync: vsync,
                      variableRefresh: vrr,
                      profile: sharpening.profile,
@@ -79,7 +82,7 @@ final class CaptureSettings: ObservableObject {
         case scaleFactor, renderScale, frameGenMode, frameGenMultiplier, frameGenEngine, compareSplit
         case sharpening = "qualityMode"      // ditto
         case aaMode, alignPointer, showMGHUD, vsync, vrr, tripleBuffering
-        case captureSource, captureDeviceID, captureCardAudio
+        case captureSource, captureDeviceID, captureCardAudio, artifactFix
 
         var path: String { "MetalGoose." + rawValue }
     }
@@ -101,6 +104,7 @@ final class CaptureSettings: ObservableObject {
         frameGenMultiplier  = restore(.frameGenMultiplier, frameGenMultiplier)
         frameGenEngine      = restore(.frameGenEngine, frameGenEngine)
         compareSplit        = restore(.compareSplit, compareSplit)
+        artifactFix         = restore(.artifactFix, artifactFix)
         aaMode              = restore(.aaMode, aaMode)
         alignPointer        = restore(.alignPointer, alignPointer)
         showMGHUD           = restore(.showMGHUD, showMGHUD)

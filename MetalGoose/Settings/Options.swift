@@ -11,6 +11,40 @@ extension SettingOption {
     var id: String { rawValue }
 }
 
+/// How MetalFX's in-between image is kept to the captures it was made from (`rectifyInterpolation`): a detail it put
+/// where neither capture has it, such as a reflection sliding over a car, shimmers at the display's rate.
+enum ArtifactFix: String, SettingOption {
+    case off = "Off"
+    case normal = "Normal"
+    case strong = "Strong"
+
+    var title: LocalizedStringResource {
+        switch self {
+        case .off:    return "Off"
+        case .normal: return "Normal"
+        case .strong: return "Strong"
+        }
+    }
+
+    /// The pass's numbers: none for off; a clamp to the captures along the motion; and that, with the captures' own mix
+    /// along the motion where they disagree there.
+    var parameters: RectifyParams? {
+        switch self {
+        case .off:    return nil
+        case .normal: return RectifyParams(tolerance: 8.0 / 255, distrustFrom: 24.0 / 255, distrustAt: 64.0 / 255, fallback: 0)
+        case .strong: return RectifyParams(tolerance: 4.0 / 255, distrustFrom: 24.0 / 255, distrustAt: 64.0 / 255, fallback: 1)
+        }
+    }
+
+    var next: ArtifactFix {
+        switch self {
+        case .off:    return .normal
+        case .normal: return .strong
+        case .strong: return .off
+        }
+    }
+}
+
 /// Where the picture comes from: a window on this Mac, or a capture card with a console behind it (`DeviceCaptureManager`).
 enum CaptureSource: String, SettingOption {
     case window = "Window"

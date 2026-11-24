@@ -16,6 +16,8 @@ struct EngineConfig: Equatable, Sendable {
     /// The captures alone on the left half of the screen and the generated images too on the right, while frames are
     /// generated (`RenderPipeline`).
     var compareSplit = false
+    /// How MetalFX's images are kept to the captures (`MetalFXInterpolator`).
+    var artifactFix: ArtifactFix = .normal
     var vsync = true
     /// Each image presented at the moment it is due, for a panel that can vary its refresh (VRR), rather than on a fixed
     /// refresh (`RenderDriver`).

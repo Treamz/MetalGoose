@@ -136,7 +136,8 @@ final class MetalFXInterpolator: @unchecked Sendable {
         for texture in [next.texture, previous.texture, output, depth, motion] { command.use(texture) }
         interpolator.colorTexture = next.texture
         interpolator.prevColorTexture = previous.texture
-        let rectifies = Self.rectify.fallback >= 0
+        let parameters = Self.artifactFix.withLock { $0 }
+        let rectifies = parameters != nil
         guard !rectifies || gpu.ensureTexture(&unrectified, width: width, height: height,
                                               usage: [.shaderRead, .shaderWrite, .renderTarget]) != nil else {
             command.commit()
@@ -158,8 +159,7 @@ final class MetalFXInterpolator: @unchecked Sendable {
         interpolator.shouldResetHistory = isFirstCall
         interpolator.encode(commandBuffer: command.commandBuffer)
         lastFedNext = next.timestamp
-        if rectifies, let pass = command.makeComputePass() {
-            var parameters = Self.rectify
+        if var parameters, let pass = command.makeComputePass() {
             pass.setComputePipelineState(gpu.pipelines.rectify)
             pass.setTexture(target, index: 0)
             pass.setTexture(previous.texture, index: 1)
@@ -212,14 +212,12 @@ final class MetalFXInterpolator: @unchecked Sendable {
         return true
     }
 
-    /// How MetalFX's midpoint is kept to the captures (`rectifyInterpolation`); a negative fallback leaves it as it is.
-    /// Read from MG_RECTIFY ("tolerance,from,at,fallback" in levels of 255 and a share) while it is being tuned.
-    static let rectify: RectifyParams = {
-        let parts = (ProcessInfo.processInfo.environment["MG_RECTIFY"] ?? "8,24,64,0").split(separator: ",").compactMap { Float($0) }
-        guard parts.count == 4 else { return RectifyParams(tolerance: 0, distrustFrom: 1, distrustAt: 2, fallback: -1) }
-        return RectifyParams(tolerance: parts[0] / 255, distrustFrom: parts[1] / 255, distrustAt: parts[2] / 255,
-                             fallback: parts[3])
-    }()
+    /// How MetalFX's midpoint is kept to the captures (`rectifyInterpolation`), from the settings; nil leaves it as it is.
+    private static let artifactFix = OSAllocatedUnfairLock<RectifyParams?>(initialState: ArtifactFix.normal.parameters)
+
+    static func setArtifactFix(_ fix: ArtifactFix) {
+        artifactFix.withLock { $0 = fix.parameters }
+    }
 
     // MARK: - Resources
 
