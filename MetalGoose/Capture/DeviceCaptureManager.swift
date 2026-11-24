@@ -146,18 +146,22 @@ final class DeviceCaptureManager: NSObject, AVCaptureVideoDataOutputSampleBuffer
         }
 
         // The mode is chosen once the input is in the session, which would otherwise put its own preset over it.
+        for format in device.formats {
+            let d = CMVideoFormatDescriptionGetDimensions(format.formatDescription)
+            guard d.width >= 1280 else { continue }
+            let rates = format.videoSupportedFrameRateRanges.map { "\($0.minFrameRate)-\($0.maxFrameRate)" }.joined(separator: ",")
+            Self.log.notice("offers \(Self.code(of: format), privacy: .public) \(d.width)x\(d.height) at \(rates, privacy: .public)")
+        }
         var size = CGSize.zero
         var rate = 60
-        if let (format, range) = Self.bestFormat(of: device), (try? device.lockForConfiguration()) != nil {
+        let chosen = Self.bestFormat(of: device)
+        if let (format, range) = chosen, (try? device.lockForConfiguration()) != nil {
             device.activeFormat = format
             device.activeVideoMinFrameDuration = range.minFrameDuration
             device.unlockForConfiguration()
             let dimensions = CMVideoFormatDescriptionGetDimensions(format.formatDescription)
             size = CGSize(width: Int(dimensions.width), height: Int(dimensions.height))
             rate = Int(range.maxFrameRate.rounded())
-            let subtype = CMFormatDescriptionGetMediaSubType(format.formatDescription)
-            let code = String(bytes: [24, 16, 8, 0].map { UInt8((subtype >> $0) & 0xFF) }, encoding: .ascii) ?? "?"
-            Self.log.notice("format \(code, privacy: .public) \(dimensions.width)x\(dimensions.height) up to \(range.maxFrameRate) fps, device \(device.localizedName, privacy: .public)")
         }
         session.commitConfiguration()
 
@@ -190,6 +194,18 @@ final class DeviceCaptureManager: NSObject, AVCaptureVideoDataOutputSampleBuffer
             $0.playsAudio = playsAudio
         }
         session.startRunning()
+        // Starting the session puts the device back to a frame rate of its own choosing (a card ran at 20 frames a second
+        // after 60 had been asked for), so the mode is applied again once it runs.
+        if let (format, range) = chosen, (try? device.lockForConfiguration()) != nil {
+            if device.activeFormat != format { device.activeFormat = format }
+            device.activeVideoMinFrameDuration = range.minFrameDuration
+            device.activeVideoMaxFrameDuration = range.minFrameDuration
+            device.unlockForConfiguration()
+        }
+        let active = device.activeFormat
+        let d = CMVideoFormatDescriptionGetDimensions(active.formatDescription)
+        let minimum = device.activeVideoMinFrameDuration, maximum = device.activeVideoMaxFrameDuration
+        Self.log.notice("running \(Self.code(of: active), privacy: .public) \(d.width)x\(d.height), frame duration \(minimum.seconds * 1000, format: .fixed(precision: 2))-\(maximum.seconds * 1000, format: .fixed(precision: 2)) ms, \(device.localizedName, privacy: .public)")
         guard session.isRunning else {
             stopSession()
             return failed(MGError("MG-DEV-003", String(localized:
@@ -241,6 +257,12 @@ final class DeviceCaptureManager: NSObject, AVCaptureVideoDataOutputSampleBuffer
     }
 
     // MARK: - Choosing
+
+    /// A format's pixel format as its four letters, for the log.
+    private static func code(of format: AVCaptureDevice.Format) -> String {
+        let subtype = CMFormatDescriptionGetMediaSubType(format.formatDescription)
+        return String(bytes: [24, 16, 8, 0].map { UInt8((subtype >> $0) & 0xFF) }, encoding: .ascii) ?? "?"
+    }
 
     /// The mode that keeps up with a 60 Hz signal, then is not compressed (a card on USB 2 sends JPEG, which costs a decode
     /// and smears the picture), then is the largest; with the frame-rate range that reaches its highest rate. A mode above
