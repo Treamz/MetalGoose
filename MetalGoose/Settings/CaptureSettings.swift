@@ -7,6 +7,11 @@ import SwiftUI
 final class CaptureSettings: ObservableObject {
     static let shared = CaptureSettings()
 
+    @Published var captureSource: CaptureSource = .window       { didSet { save(captureSource.rawValue, .captureSource) } }
+    /// The capture card's identifier; empty for the first one connected.
+    @Published var captureDeviceID: String = ""                 { didSet { save(captureDeviceID, .captureDeviceID) } }
+    /// Whether the capture card's sound is played.
+    @Published var captureCardAudio: Bool = true                { didSet { save(captureCardAudio, .captureCardAudio) } }
     @Published var scalingMethod: ScalingMethod = .off          { didSet { save(scalingMethod.rawValue, .scalingMethod) } }
     @Published var scaleFactor: ScaleFactor = .x1               { didSet { save(scaleFactor.rawValue, .scaleFactor) } }
     @Published var renderScale: RenderScale = .native           { didSet { save(renderScale.rawValue, .renderScale) } }
@@ -74,6 +79,7 @@ final class CaptureSettings: ObservableObject {
         case scaleFactor, renderScale, frameGenMode, frameGenMultiplier, frameGenEngine, compareSplit
         case sharpening = "qualityMode"      // ditto
         case aaMode, alignPointer, showMGHUD, vsync, vrr, tripleBuffering
+        case captureSource, captureDeviceID, captureCardAudio
 
         var path: String { "MetalGoose." + rawValue }
     }
@@ -84,6 +90,9 @@ final class CaptureSettings: ObservableObject {
         self.defaults = defaults
         // Observers do not fire for assignments made from the initializer, so restoring a
         // value does not write it straight back.
+        captureSource       = restore(.captureSource, captureSource)
+        captureDeviceID     = defaults.string(forKey: Key.captureDeviceID.path) ?? captureDeviceID
+        captureCardAudio    = restore(.captureCardAudio, captureCardAudio)
         scalingMethod       = restore(.scalingMethod, scalingMethod)
         scaleFactor         = restore(.scaleFactor, scaleFactor)
         renderScale         = restore(.renderScale, renderScale)

@@ -4,6 +4,10 @@
 <dict>
 	<key>NSScreenCaptureUsageDescription</key>
 	<string>MetalGoose needs screen recording to capture the window you choose and enhance it with upscaling and frame generation.</string>
+	<key>NSCameraUsageDescription</key>
+	<string>MetalGoose reads the picture from your capture card to enhance it with upscaling and frame generation.</string>
+	<key>NSMicrophoneUsageDescription</key>
+	<string>MetalGoose plays the sound from your capture card.</string>
 	<key>CFBundleShortVersionString</key>
 	<string>$(MARKETING_VERSION)</string>
 	<key>CFBundleVersion</key>

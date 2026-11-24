@@ -11,6 +11,19 @@ extension SettingOption {
     var id: String { rawValue }
 }
 
+/// Where the picture comes from: a window on this Mac, or a capture card with a console behind it (`DeviceCaptureManager`).
+enum CaptureSource: String, SettingOption {
+    case window = "Window"
+    case captureCard = "Capture Card"
+
+    var title: LocalizedStringResource {
+        switch self {
+        case .window:      return "Window"
+        case .captureCard: return "Capture Card"
+        }
+    }
+}
+
 enum ScalingMethod: String, SettingOption {
     case off = "Off"
     case mgup1 = "MGUP-1"

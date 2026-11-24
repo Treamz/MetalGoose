@@ -125,6 +125,17 @@ struct ContentView: View {
 
     private var leftColumn: some View {
         VStack(spacing: 16) {
+            ConfigPanel(title: "Source") {
+                PickerRow(label: "Capture", selection: $settings.captureSource)
+                    .disabled(controller.isActive)
+                if settings.captureSource == .captureCard {
+                    CaptureDeviceRow(selection: $settings.captureDeviceID)
+                        .disabled(controller.isActive)
+                    ToggleRow(label: "Play Card Audio", isOn: $settings.captureCardAudio)
+                        .disabled(controller.isActive)
+                }
+            }
+
             ConfigPanel(title: "Upscaling") {
                 PickerRow(label: "Method", selection: $settings.scalingMethod)
                 if settings.isUpscaling {
@@ -180,5 +191,37 @@ struct ContentView: View {
                 .disabled(controller.isActive)
             }
         }
+    }
+}
+
+/// The capture card to use, from those connected; "Automatic" takes the first one.
+private struct CaptureDeviceRow: View {
+    @Binding var selection: String
+    @State private var devices: [DeviceCaptureManager.Device] = []
+
+    var body: some View {
+        HStack {
+            Text("Device").foregroundColor(.gray)
+            Spacer()
+            Picker("", selection: $selection) {
+                Text("Automatic").tag("")
+                ForEach(devices) { device in
+                    Text(verbatim: device.name).tag(device.id)
+                }
+                if !selection.isEmpty, !devices.contains(where: { $0.id == selection }) {
+                    Text("Not connected").tag(selection)
+                }
+            }
+            .labelsHidden()
+            .frame(minWidth: 160, maxWidth: 220)
+            Button {
+                devices = DeviceCaptureManager.availableDevices()
+            } label: {
+                Image(systemName: "arrow.clockwise")
+            }
+            .buttonStyle(.borderless)
+            .help("Look for capture cards again")
+        }
+        .onAppear { devices = DeviceCaptureManager.availableDevices() }
     }
 }

@@ -41,6 +41,8 @@ final class OverlayWindowManager {
     var onDisplayChanged: ((NSScreen, DisplayRate) -> Void)?
 
     private var window: NonActivatingWindow?
+    /// Black over the rest of the screen, behind an overlay that does not fill it (`createDeviceOverlay`).
+    private var backdrop: NonActivatingWindow?
     private var view: OverlayView?
     private var targetWindowID: CGWindowID = 0
     private var targetPID: pid_t = 0
@@ -170,6 +172,34 @@ final class OverlayWindowManager {
         return view.metalLayer
     }
 
+    /// An overlay for a capture card, which has no window to follow: the picture as large as `screen` holds it at its own
+    /// shape, centred, with black around it. It stays up until the session ends.
+    func createDeviceOverlay(screen: NSScreen, contentSize: CGSize) -> CAMetalLayer {
+        let bounds = screen.frame
+        let aspect = contentSize.width > 0 && contentSize.height > 0 ? contentSize.width / contentSize.height
+            : bounds.width / bounds.height
+        let width = min(bounds.width, bounds.height * aspect)
+        let height = width / aspect
+        let fitted = CGRect(x: (bounds.midX - width / 2).rounded(), y: (bounds.midY - height / 2).rounded(),
+                            width: width.rounded(), height: height.rounded())
+        let layer = createOverlay(Configuration(screen: screen, windowFrame: ScreenGeometry.cgFrame(from: fitted),
+                                                alignsPointer: false, outputScale: 1, fillsScreen: false, drawsPointer: false))
+
+        let backdrop = NonActivatingWindow(contentRect: bounds, styleMask: [.borderless], backing: .buffered,
+                                           defer: false, screen: nil)
+        backdrop.isReleasedWhenClosed = false
+        backdrop.level = NSWindow.Level(rawValue: Int(CGWindowLevelForKey(.maximumWindow)))
+        backdrop.isOpaque = true
+        backdrop.backgroundColor = .black
+        backdrop.hasShadow = false
+        backdrop.ignoresMouseEvents = true
+        backdrop.collectionBehavior = [.canJoinAllSpaces, .fullScreenAuxiliary, .stationary, .ignoresCycle]
+        backdrop.orderFrontRegardless()
+        self.backdrop = backdrop
+        window?.orderFrontRegardless()
+        return layer
+    }
+
     func destroyOverlay() {
         if let observer = activationObserver {
             NSWorkspace.shared.notificationCenter.removeObserver(observer)
@@ -181,6 +211,8 @@ final class OverlayWindowManager {
         MouseConstraintManager.shared.onPointerChange = nil
         window?.orderOut(nil)
         window = nil
+        backdrop?.orderOut(nil)
+        backdrop = nil
         view = nil
         targetWindowID = 0
         targetPID = 0

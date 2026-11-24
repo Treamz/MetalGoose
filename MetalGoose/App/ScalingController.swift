@@ -31,6 +31,9 @@ final class ScalingController: ObservableObject {
 
     private var engine: GooseEngine?
     private let capture = WindowCaptureManager()
+    private let deviceCapture = DeviceCaptureManager()
+    /// Whether the session running takes its frames from a capture card rather than a window.
+    private var usesCaptureCard = false
     private let overlay = OverlayWindowManager()
     private let hud = HUDController()
 
@@ -114,6 +117,9 @@ final class ScalingController: ObservableObject {
             self?.capture.follow(target, includesAppWindows: covered)
         }
         capture.onStop = { [weak self] error in
+            Task { @MainActor in self?.captureEnded(error) }
+        }
+        deviceCapture.onStop = { [weak self] error in
             Task { @MainActor in self?.captureEnded(error) }
         }
         overlay.onDisplayChanged = { [weak self] screen, rate in
@@ -221,6 +227,10 @@ final class ScalingController: ObservableObject {
 
     private func startSession() async {
         guard permissionsAllowScaling, !hasBlockingPresentation else { return }
+        if settings.captureSource == .captureCard {
+            await startCaptureCardSession()
+            return
+        }
         // Resolve the target before hiding our window. Ordering it out first can
         // activate an unrelated app and make it look like the user's chosen target.
         guard let app = NSWorkspace.shared.frontmostApplication,
@@ -295,6 +305,49 @@ final class ScalingController: ObservableObject {
         NSRunningApplication(processIdentifier: pid)?.activate()
     }
 
+    /// A session on a capture card: no window to find or follow, the picture over the whole screen MetalGoose is on, and
+    /// the card's sound played as it comes in.
+    private func startCaptureCardSession() async {
+        guard let engine = makeEngineIfNeeded() else { return }
+        guard let screen = mainWindow?.screen ?? NSScreen.main else {
+            fail(.noDisplay)
+            return
+        }
+        guard let displayRate = ScreenGeometry.displayRate(of: screen) else {
+            fail(.refreshRateUnavailable)
+            return
+        }
+
+        engine.apply(settings.engineConfig)
+        engine.beginSession()
+        engine.setPointer(nil, hotSpot: .zero, position: nil)
+        deviceCapture.onFrame = { [engine] frame in engine.receive(frame) }
+        guard await deviceCapture.start(deviceID: settings.captureDeviceID, playsAudio: settings.captureCardAudio) else {
+            let error = deviceCapture.lastError ?? MGError("MG-DEV-003", String(localized: "The capture card could not be opened."))
+            await deviceCapture.stop()
+            deviceCapture.onFrame = nil
+            engine.endSession()
+            fail(error)
+            return
+        }
+
+        if let mainWindow, mainWindow.isVisible {
+            mainWindow.orderOut(nil)
+            mainWindowPutAway = true
+        }
+        let size = deviceCapture.pixelSize
+        engine.attach(to: overlay.createDeviceOverlay(screen: screen, contentSize: size == .zero ? CGSize(width: 16, height: 9) : size),
+                      displayRate: displayRate)
+        usesCaptureCard = true
+        activeScreen = screen
+        targetPID = 0
+        fullscreenStrikes = 0
+        phase = .active
+
+        if settings.showMGHUD { showHUD(on: screen, engine: engine) }
+        startStatsTimer()
+    }
+
     // MARK: - Stopping
 
     func stop() {
@@ -320,6 +373,9 @@ final class ScalingController: ObservableObject {
         engine?.endSession()
         capture.onFrame = nil
         await capture.stopCapture()
+        deviceCapture.onFrame = nil
+        await deviceCapture.stop()
+        usesCaptureCard = false
 
         phase = .idle
         targetPID = 0
@@ -349,7 +405,9 @@ final class ScalingController: ObservableObject {
         overlay.setDrawsPointer(!settings.vrr)
         guard isActive else { return }
 
-        Task { await capture.reconfigure(renderScale: upscaling ? settings.renderScale.multiplier : 1.0) }
+        if !usesCaptureCard {
+            Task { await capture.reconfigure(renderScale: upscaling ? settings.renderScale.multiplier : 1.0) }
+        }
 
         if settings.showMGHUD, !hud.isShowing, let screen = activeScreen, let engine {
             showHUD(on: screen, engine: engine)
@@ -374,6 +432,7 @@ final class ScalingController: ObservableObject {
     /// nothing scales it up (`OverlayView.contentMagnification`), and the HUD and the pointer the engine draws into the
     /// picture at it too.
     private func followContentResolution(engine: GooseEngine) {
+        guard !usesCaptureCard else { return }
         let before = overlay.drawableScale
         overlay.setContentMagnification(settings.isUpscaling ? nil : capture.contentMagnification)
         guard overlay.drawableScale != before, let screen = activeScreen else { return }
@@ -398,7 +457,7 @@ final class ScalingController: ObservableObject {
         // Fullscreen gets a Space of its own, which the overlay cannot join; the target is then
         // frontmost but the overlay is nowhere to be seen. Checked a few times in a row because a
         // Space switch in progress looks the same.
-        if overlay.isTargetInUnreachableSpace() {
+        if !usesCaptureCard, overlay.isTargetInUnreachableSpace() {
             fullscreenStrikes += 1
             if fullscreenStrikes >= Self.fullscreenStrikeLimit {
                 fullscreenStrikes = 0
@@ -421,7 +480,7 @@ final class ScalingController: ObservableObject {
     }
 
     private func hudInfo(_ engine: GooseEngine) -> HUDInfo {
-        let size = capture.contentPixelSize
+        let size = usesCaptureCard ? deviceCapture.pixelSize : capture.contentPixelSize
         // What was asked for is a preference; the engine reports what is actually in use.
         let off = settings.frameGenMode == .off
         let choice = engine.generation
