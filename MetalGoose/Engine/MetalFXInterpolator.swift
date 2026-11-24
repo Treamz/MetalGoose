@@ -54,6 +54,8 @@ final class MetalFXInterpolator: @unchecked Sendable {
     /// The motion field at the interpolator's resolution: one vector per pixel, expanded from the block
     /// field the media engine measures.
     private var denseMotion: (any MTLTexture)?
+    /// What MetalFX writes, before it is kept to the captures into the output slot (`rectifyInterpolation`).
+    private var unrectified: (any MTLTexture)?
     /// MetalFX rejects a nil depth texture — its validation layer asserts with "Input content width
     /// exceed input texture dimension". Captured content is a flat 2D plane, so a constant far-plane
     /// depth is the honest answer rather than a workaround. Cleared once per size change.
@@ -134,7 +136,15 @@ final class MetalFXInterpolator: @unchecked Sendable {
         for texture in [next.texture, previous.texture, output, depth, motion] { command.use(texture) }
         interpolator.colorTexture = next.texture
         interpolator.prevColorTexture = previous.texture
-        interpolator.outputTexture = output
+        let rectifies = Self.rectify.fallback >= 0
+        guard !rectifies || gpu.ensureTexture(&unrectified, width: width, height: height,
+                                              usage: [.shaderRead, .shaderWrite, .renderTarget]) != nil else {
+            command.commit()
+            return
+        }
+        let target = rectifies ? unrectified! : output
+        command.use(target)
+        interpolator.outputTexture = target
         interpolator.depthTexture = depth
         interpolator.motionTexture = motion
         interpolator.motionVectorScaleX = 1
@@ -148,6 +158,18 @@ final class MetalFXInterpolator: @unchecked Sendable {
         interpolator.shouldResetHistory = isFirstCall
         interpolator.encode(commandBuffer: command.commandBuffer)
         lastFedNext = next.timestamp
+        if rectifies, let pass = command.makeComputePass() {
+            var parameters = Self.rectify
+            pass.setComputePipelineState(gpu.pipelines.rectify)
+            pass.setTexture(target, index: 0)
+            pass.setTexture(previous.texture, index: 1)
+            pass.setTexture(next.texture, index: 2)
+            pass.setTexture(motion, index: 3)
+            pass.setTexture(output, index: 4)
+            pass.setBytes(&parameters, length: MemoryLayout<RectifyParams>.stride, index: 0)
+            gpu.dispatch(gpu.pipelines.rectify, on: pass, width: width, height: height)
+            pass.endEncoding()
+        }
 
         // The call was made — the history cannot form without it — but what it produced is not an
         // interpolation while the history is still forming, so it is not offered as one.
@@ -189,6 +211,15 @@ final class MetalFXInterpolator: @unchecked Sendable {
         encoder.endEncoding()
         return true
     }
+
+    /// How MetalFX's midpoint is kept to the captures (`rectifyInterpolation`); a negative fallback leaves it as it is.
+    /// Read from MG_RECTIFY ("tolerance,from,at,fallback" in levels of 255 and a share) while it is being tuned.
+    static let rectify: RectifyParams = {
+        let parts = (ProcessInfo.processInfo.environment["MG_RECTIFY"] ?? "8,24,64,0").split(separator: ",").compactMap { Float($0) }
+        guard parts.count == 4 else { return RectifyParams(tolerance: 0, distrustFrom: 1, distrustAt: 2, fallback: -1) }
+        return RectifyParams(tolerance: parts[0] / 255, distrustFrom: parts[1] / 255, distrustAt: parts[2] / 255,
+                             fallback: parts[3])
+    }()
 
     // MARK: - Resources
 

@@ -27,6 +27,8 @@ final class GPUContext: @unchecked Sendable {
         let demagnifyBilinear: any MTLComputePipelineState
         /// The captures alone on the left half and the generated images on the right (`EngineConfig.compareSplit`).
         let splitCompare: any MTLComputePipelineState
+        /// MetalFX's midpoint kept to what the captures hold along the motion (`MetalFXInterpolator`).
+        let rectify: any MTLComputePipelineState
         let present: any MTLRenderPipelineState
         /// The same, sampling the nearest texel, for content magnified as blocks (`ContentResolution`).
         let presentNearest: any MTLRenderPipelineState
@@ -152,6 +154,7 @@ final class GPUContext: @unchecked Sendable {
                 demagnifyNearest: try compute("demagnifyNearest"),
                 demagnifyBilinear: try compute("demagnifyBilinear"),
                 splitCompare: try compute("splitCompare"),
+                rectify: try compute("rectifyInterpolation"),
                 present: try compiler.makeRenderPipelineState(descriptor: presentDescriptor),
                 presentNearest: try compiler.makeRenderPipelineState(descriptor: presentNearestDescriptor),
                 sprite: try compiler.makeRenderPipelineState(descriptor: spriteDescriptor))

@@ -200,3 +200,46 @@ kernel void blendTowardCapturesFromYUVResampled(
     const int center = (int(lid.y) + kStabilityHalo) * kStabilityTileWidth + int(lid.x) + kStabilityHalo;
     output.write(half4(stabilized(image, tilePrevious[center].rgb, tileNext[center].rgb, weight, params), 1.0h), gid);
 }
+
+
+/// MetalFX's midpoint kept to what the two captures hold along the motion it was given.
+///
+/// Where MetalFX misplaces a detail — a reflection that moves over a car's roof otherwise than the roof does — its image
+/// has colours at a pixel that neither capture has anywhere near the place the motion says that pixel came from, and the
+/// next real frame takes them away again: the detail shimmers at the display's rate. Each pixel's colour is clamped to
+/// what the 3x3 around the motion's source in `previous` and its target in `next` holds, as temporal anti-aliasing clamps
+/// its history; and where the two captures disagree along the motion, the motion is wrong there and the capture along it
+/// is shown in the share `fallback` gives it.
+kernel void rectifyInterpolation(texture2d<half, access::sample> image [[texture(0)]],
+                                 texture2d<half, access::sample> previous [[texture(1)]],
+                                 texture2d<half, access::sample> next [[texture(2)]],
+                                 texture2d<half, access::sample> motion [[texture(3)]],
+                                 texture2d<half, access::write> output [[texture(4)]],
+                                 constant RectifyParams& params [[buffer(0)]],
+                                 uint2 gid [[thread_position_in_grid]]) {
+    const uint width = output.get_width(), height = output.get_height();
+    if (gid.x >= width || gid.y >= height) return;
+    constexpr sampler pixels(filter::linear, address::clamp_to_edge, coord::pixel);
+    const float2 here = float2(gid) + 0.5f;
+    // The vector at a pixel of `next` points to where it was in `previous`; at the midpoint, half of it each way.
+    const float2 vector = float2(motion.sample(pixels, here).xy) * 0.5f;
+    const float2 from = here + vector, to = here - vector;
+    half3 low = half3(1.0h), high = half3(0.0h);
+    for (int dy = -1; dy <= 1; ++dy) {
+        for (int dx = -1; dx <= 1; ++dx) {
+            const float2 offset = float2(dx, dy);
+            const half3 a = previous.sample(pixels, from + offset).rgb, b = next.sample(pixels, to + offset).rgb;
+            low = min(low, min(a, b));
+            high = max(high, max(a, b));
+        }
+    }
+    const half3 source = previous.sample(pixels, from).rgb, target = next.sample(pixels, to).rgb;
+    const half3 generated = image.read(gid).rgb;
+    const half tolerance = half(params.tolerance);
+    half3 result = clamp(generated, low - tolerance, high + tolerance);
+    const half3 apart = abs(source - target);
+    const half disagreement = max(apart.r, max(apart.g, apart.b));
+    const half distrust = smoothstep(half(params.distrustFrom), half(params.distrustAt), disagreement) * half(params.fallback);
+    result = mix(result, mix(source, target, 0.5h), distrust);
+    output.write(half4(clampColor(result), 1.0h), gid);
+}
