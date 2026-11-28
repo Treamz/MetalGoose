@@ -75,7 +75,7 @@ final class AutoUpdater: ObservableObject {
 
     static let shared = AutoUpdater()
 
-    private let repository = "Stallion77RepoOfficial/MetalGoose"
+    private let repository = "Treamz/MetalGoose"
 
     @Published var state: UpdateState = .idle
 
